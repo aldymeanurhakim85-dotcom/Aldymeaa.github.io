@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Tangkap Lingkaran — Game Sederhana</title>
+  <style>
+    :root{
+      --bg:#0f1724;
+      --card:#0b1220;
+      --accent:#4ade80;
+      --muted:#94a3b8;
+      --danger:#fb7185;
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%;margin:0;font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,"Helvetica Neue",Arial;background:linear-gradient(180deg,#071029 0%,var(--bg) 100%);color:#e6eef8}
+    .wrap{max-width:920px;margin:32px auto;padding:20px}
+    .card{background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));border-radius:12px;padding:18px;box-shadow:0 6px 30px rgba(2,6,23,0.6);border:1px solid rgba(255,255,255,0.03)}
+    header{display:flex;gap:16px;align-items:center;justify-content:space-between;margin-bottom:14px}
+    h1{font-size:20px;margin:0}
+    .controls{display:flex;gap:8px;align-items:center}
+    button{background:transparent;border:1px solid rgba(255,255,255,0.06);padding:8px 12px;border-radius:10px;color:inherit;cursor:pointer}
+    button.primary{background:linear-gradient(90deg,#06b6d4 0%,#06a6f5 100%);color:#001021;border:none}
+    .status{display:flex;gap:12px;align-items:center;font-size:14px;color:var(--muted)}
+    .play-area{position:relative;background:linear-gradient(180deg, rgba(255,255,255,0.01), rgba(255,255,255,0.005));height:460px;border-radius:12px;margin-top:14px;overflow:hidden;border:1px dashed rgba(255,255,255,0.02)}
+    .target{position:absolute;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:20px;cursor:pointer;user-select:none;touch-action:manipulation;box-shadow:0 10px 25px rgba(2,6,23,0.6)}
+    .hud{display:flex;gap:18px;align-items:center;justify-content:center;margin-top:12px}
+    .hud .box{background:rgba(255,255,255,0.02);padding:10px 14px;border-radius:10px;border:1px solid rgba(255,255,255,0.02);min-width:100px;text-align:center}
+    .small{font-size:12px;color:var(--muted)}
+    .center{display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%}
+    footer{margin-top:12px;text-align:center;color:var(--muted);font-size:13px}
+    @media (max-width:600px){
+      .play-area{height:320px}
+      .hud{flex-direction:column;gap:8px}
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <header>
+        <div>
+          <h1>Tangkap Lingkaran</h1>
+          <div class="small">Klik lingkaran yang muncul. Dapatkan poin sebelum waktu habis.</div>
+        </div>
+        <div class="controls">
+          <button id="startBtn" class="primary">Mulai</button>
+          <button id="resetBtn">Reset</button>
+        </div>
+      </header>
+
+      <div class="status">
+        <div>Waktu: <strong id="timeLabel">30</strong>s</div>
+        <div>Skor: <strong id="scoreLabel">0</strong></div>
+        <div>Level: <strong id="levelLabel">1</strong></div>
+      </div>
+
+      <div class="play-area" id="playArea" aria-label="Area permainan">
+        <div class="center" id="centerMsg">
+          <p style="margin:0 0 8px 0">Tekan <strong>Mulai</strong> untuk bermain</p>
+          <small class="small">Target akan muncul di area ini. Klik/tap untuk menang.</small>
+        </div>
+      </div>
+
+      <div class="hud">
+        <div class="box">
+          <div class="small">Skor</div>
+          <div id="scoreBox" style="font-size:18px">0</div>
+        </div>
+        <div class="box">
+          <div class="small">Waktu tersisa</div>
+          <div id="timeBox" style="font-size:18px">30s</div>
+        </div>
+        <div class="box">
+          <div class="small">Rekor</div>
+          <div id="bestBox" style="font-size:18px">0</div>
+        </div>
+      </div>
+
+      <footer>
+        Tips: Semakin tinggi level, target akan lebih kecil dan muncul lebih cepat.
+      </footer>
+    </div>
+  </div>
+
+  <script>
+    // Pengaturan awal
+    const playArea = document.getElementById('playArea');
+    const startBtn = document.getElementById('startBtn');
+    const resetBtn = document.getElementById('resetBtn');
+    const scoreLabel = document.getElementById('scoreLabel');
+    const timeLabel = document.getElementById('timeLabel');
+    const levelLabel = document.getElementById('levelLabel');
+    const scoreBox = document.getElementById('scoreBox');
+    const timeBox = document.getElementById('timeBox');
+    const bestBox = document.getElementById('bestBox');
+    const centerMsg = document.getElementById('centerMsg');
+
+    let score = 0;
+    let timeLeft = 30;
+    let level = 1;
+    let timerInterval = null;
+    let spawnTimeout = null;
+    let gameRunning = false;
+    const BEST_KEY = 'tangkap_lingkaran_best';
+
+    // Load best score dari localStorage
+    function loadBest(){ return Number(localStorage.getItem(BEST_KEY) || 0); }
+    function saveBest(v){ localStorage.setItem(BEST_KEY, String(v)); }
+    bestBox.textContent = loadBest();
+
+    function updateHUD(){
+      scoreLabel.textContent = score;
+      scoreBox.textContent = score;
+      timeLabel.textContent = timeLeft;
+      timeBox.textContent = `${timeLeft}s`;
+      levelLabel.textContent = level;
+    }
+
+    // Random helper
+    function rand(min, max){ return Math.floor(Math.random() * (max - min + 1)) + min; }
+
+    function clearTargets(){
+      document.querySelectorAll('.target').forEach(t => t.remove());
+    }
+
+    // Buat target lingkaran
+    function spawnTarget(){
+      if(!gameRunning) return;
+      clearTargets();
+
+      const areaRect = playArea.getBoundingClientRect();
+      // ukuran target tergantung level (lebih tinggi => lebih kecil)
+      const minSize = Math.max(28, 70 - level * 6);
+      const maxSize = Math.max(44, 110 - level * 6);
+      const size = rand(minSize, maxSize);
+
+      const x = rand(8, Math.max(8, areaRect.width - size - 8));
+      const y = rand(8, Math.max(8, areaRect.height - size - 8));
+
+      const target = document.createElement('div');
+      target.className = 'target';
+      target.style.width = size + 'px';
+      target.style.height = size + 'px';
+      target.style.left = x + 'px';
+      target.style.top = y + 'px';
+
+      // style visual target
+      const glow = `radial-gradient(circle at 30% 20%, rgba(255,255,255,0.06), rgba(0,0,0,0))`;
+      target.style.background = `${glow}, linear-gradient(180deg, rgba(255,255,255,0.02), rgba(0,0,0,0.06))`;
+      target.style.border = `2px solid rgba(255,255,255,0.06)`;
+
+      // isi target (emoji)
+      target.textContent = '🎯';
+
+      // klik handler
+      target.addEventListener('click', (e) => {
+        e.stopPropagation();
+        score++;
+        // naik level tiap 10 poin
+        level = Math.floor(score / 10) + 1;
+        updateHUD();
+        // spawn berikutnya lebih cepat seiring level
+        spawnNext();
+        // tambahin anim singkat
+        target.animate([{transform:'scale(1)'},{transform:'scale(1.25)'},{opacity:0}],{duration:260, easing:'ease-out'});
+      }, {passive:true});
+
+      playArea.appendChild(target);
+
+      // auto remove kalau tidak diklik dalam waktu tertentu (waktu lebih pendek di level tinggi)
+      const lifespan = Math.max(600, 1600 - (level-1) * 120);
+      spawnTimeout = setTimeout(() => {
+        if(target.parentElement) target.remove();
+        // spawn lagi
+        spawnNext();
+      }, lifespan);
+    }
+
+    function spawnNext(){
+      clearTimeout(spawnTimeout);
+      // delay antar spawn berkurang saat level naik
+      const baseDelay = Math.max(180, 900 - (level - 1) * 100);
+      const jitter = rand(0, 300);
+      setTimeout(() => {
+        if(gameRunning) spawnTarget();
+      }, baseDelay + jitter);
+    }
+
+    function startGame(){
+      if(gameRunning) return;
+      gameRunning = true;
+      score = 0;
+      timeLeft = 30;
+      level = 1;
+      updateHUD();
+      centerMsg.style.display = 'none';
+      clearTargets();
+
+      // timer countdown
+      timerInterval = setInterval(() => {
+        timeLeft--;
+        updateHUD();
+        if(timeLeft <= 0){
+          endGame();
+        }
+      }, 1000);
+
+      spawnNext();
+    }
+
+    function endGame(){
+      gameRunning = false;
+      clearInterval(timerInterval);
+      clearTimeout(spawnTimeout);
+      clearTargets();
+      centerMsg.style.display = 'flex';
+      centerMsg.innerHTML = `<div><strong>Waktu habis!</strong><p style="margin:8px 0 0 0">Skor kamu: <strong>${score}</strong></p></div>`;
+      // simpan best
+      const best = loadBest();
+      if(score > best){
+        saveBest(score);
+        bestBox.textContent = score;
+        const congrats = document.createElement('div');
+        congrats.style.marginTop = '8px';
+        congrats.style.fontSize = '13px';
+        congrats.textContent = '🔥 Rekor baru! Mantap.';
+        centerMsg.appendChild(congrats);
+      }
+    }
+
+    function resetGame(){
+      clearInterval(timerInterval);
+      clearTimeout(spawnTimeout);
+      gameRunning = false;
+      score = 0;
+      timeLeft = 30;
+      level = 1;
+      updateHUD();
+      clearTargets();
+      centerMsg.style.display = 'flex';
+      centerMsg.innerHTML = `<p style="margin:0 0 8px 0">Tekan <strong>Mulai</strong> untuk bermain</p><small class="small">Target akan muncul di area ini. Klik/tap untuk menang.</small>`;
+    }
+
+    // klik di luar target tidak memberi poin tapi bisa memberi efek kecil
+    playArea.addEventListener('click', () => {
+      if(!gameRunning) return;
+      // sedikit pengurangan waktu kalau klik area kosong (opsional, bikin tantangan)
+      // timeLeft = Math.max(0, timeLeft - 0); // nonaktif, tapi bisa diaktifkan
+    });
+
+    // tombol
+    startBtn.addEventListener('click', () => {
+      if(!gameRunning) startGame();
+    });
+    resetBtn.addEventListener('click', resetGame);
+
+    // inisialisasi HUD
+    updateHUD();
+  </script>
+</body>
+</html>
